@@ -19,3 +19,4 @@ Spec: `docs/specs/001-m1-claude-draws-the-map.md`
   branches that run near-horizontal they overlap each other; branch labels crowd the centre; the whole
   map is scaled to fit, so at 200 tasks every label is too small to read. Likely needs zoom and pan,
   labels along the branch direction, and a minimum on-screen text size.
+- Seen in ticket 05: an arrow between two tasks on the same branch makes a small awkward loop.
