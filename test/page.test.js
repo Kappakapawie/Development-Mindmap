@@ -21,13 +21,14 @@ test('the map shows the project in the centre, a branch per subject and its task
   assert.deepEqual(await page.locator('svg .branch text').allTextContents(), ['Orca unit', 'Tide system']);
   assert.deepEqual((await page.locator('svg .task text').allTextContents()).sort(),
     ['Add orca unit', 'Add tides', 'Balance orca damage']);
-  // The centre sits closer to the middle than any task, and later tasks sit further out.
-  const dist = async sel => page.locator(sel).evaluate(g => {
-    const m = g.transform.baseVal.consolidate().matrix; return Math.hypot(m.e, m.f);
-  });
-  assert.equal(await dist('svg .project'), 0);
-  const task = title => `svg .task:has(text:text-is("${title}"))`;
-  assert.ok(await dist(task('Add orca unit')) < await dist(task('Balance orca damage')));
+  // The project sits in the middle of the map, and later tasks sit further out along their branch.
+  const centre = async sel => { const b = await page.locator(sel).first().boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const area = await page.locator('#map').boundingBox();
+  const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+  const project = await centre('svg .project circle');
+  assert.ok(Math.hypot(project.x - middle.x, project.y - middle.y) < 2, 'project in the middle');
+  const out = async title => { const c = await centre(`svg .task:has(text:text-is("${title}")) circle`); return Math.hypot(c.x - project.x, c.y - project.y); };
+  assert.ok(await out('Add orca unit') < await out('Balance orca damage'));
   assert.deepEqual(errors, []);
   await close();
 });
@@ -313,18 +314,19 @@ const collapsible = [
 ];
 const shownTasks = async page => (await page.locator('svg .task text:not(.hidden-count)').allTextContents()).sort();
 const branchButton = (page, name) => page.getByRole('button', { name, exact: true });
+const branchDot = (page, name) => branchButton(page, name).locator('circle');
 
 test('clicking a branch collapses it, shows how many tasks it hides, and clicking again expands it', async () => {
   const { page, close } = await openMap({ events: collapsible });
   await page.locator('svg .task').first().waitFor();
   const orca = branchButton(page, 'Orca unit');
   assert.equal(await orca.getAttribute('aria-expanded'), 'true');
-  await orca.click();
+  await orca.locator('circle').click();
   await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 1);
   assert.deepEqual(await shownTasks(page), ['Add tides']);
   assert.equal(await orca.getAttribute('aria-expanded'), 'false');
   assert.equal(await page.locator('svg .branch .hidden-count').textContent(), '+3');
-  await orca.click();
+  await orca.locator('circle').click();
   await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 4);
   assert.equal(await page.locator('svg .hidden-count').count(), 0);
   await close();
@@ -345,7 +347,7 @@ test('a task can be collapsed from its card, hiding only the tasks beyond it', a
 test('collapsed nodes are remembered after a reload', async () => {
   const { page, close } = await openMap({ events: collapsible });
   await page.locator('svg .task').first().waitFor();
-  await branchButton(page, 'Tide system').click();
+  await branchDot(page, 'Tide system').click();
   await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 3);
   await page.waitForTimeout(200); // let the save land
   await page.reload();
@@ -359,7 +361,7 @@ test("one viewer's collapsed nodes do not change what another viewer sees", asyn
   const store = new Map();
   const first = await openMap({ events: collapsible, store, viewer: { id: 'viewer-1', canWrite: true } });
   await first.page.locator('svg .task').first().waitFor();
-  await branchButton(first.page, 'Orca unit').click();
+  await branchDot(first.page, 'Orca unit').click();
   await first.page.waitForFunction(() => document.querySelectorAll('svg .task').length === 1);
   await first.page.waitForTimeout(200);
   const second = await openMap({ events: collapsible, store, viewer: { id: 'viewer-2', canWrite: true } });
@@ -373,12 +375,117 @@ test('a viewer who cannot save, or has no id, can still collapse nodes for this 
   for (const viewer of [{ id: 'viewer-3', canWrite: false }, { id: null, canWrite: false }]) {
     const { page, errors, close } = await openMap({ events: collapsible, viewer });
     await page.locator('svg .task').first().waitFor();
-    await branchButton(page, 'Orca unit').click();
+    await branchDot(page, 'Orca unit').click();
     await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 1);
-    await branchButton(page, 'Tide system').click();
+    await branchDot(page, 'Tide system').click();
     await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 0);
     await page.waitForTimeout(100);
     assert.deepEqual(errors, [], JSON.stringify(viewer));
     await close();
   }
+});
+
+const { fixtureEvents } = require('../tools/fixture.js');
+
+// Screen boxes of the task labels a viewer can see.
+const visibleLabels = page => page.locator('svg .task text:not(.hidden-count)').evaluateAll(ts => ts
+  .filter(t => getComputedStyle(t).visibility !== 'hidden')
+  .map(t => { const r = t.getBoundingClientRect(); return { text: t.textContent, x: r.x, y: r.y, w: r.width, h: r.height, size: parseFloat(getComputedStyle(t).fontSize) }; }));
+const overlap = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+function assertNoOverlap(labels, where) {
+  for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++)
+    assert.ok(!overlap(labels[i], labels[j]), `${where}: "${labels[i].text}" overlaps "${labels[j].text}"`);
+}
+
+test('on the 200-task fixture no two visible task labels overlap, whole map or zoomed in, and all are legible', async () => {
+  const { page, close } = await openMap({ events: fixtureEvents() });
+  await page.locator('svg .task').first().waitFor();
+  const whole = await visibleLabels(page);
+  assert.ok(whole.length > 0, 'some labels show on the whole map');
+  assertNoOverlap(whole, 'whole map');
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.waitForTimeout(400);
+  const zoomed = await visibleLabels(page);
+  assertNoOverlap(zoomed, 'zoomed in');
+  for (const l of [...whole, ...zoomed]) assert.ok(l.size >= 11, `${l.text} is ${l.size}px`);
+  await close();
+});
+
+test('zooming in shows more task labels, and Fit shows the whole map again', async () => {
+  const { page, close } = await openMap({ events: fixtureEvents() });
+  await page.locator('svg .task').first().waitFor();
+  const before = (await visibleLabels(page)).length;
+  for (let i = 0; i < 3; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  await page.waitForTimeout(400);
+  assert.ok((await visibleLabels(page)).length > before, 'more labels after zooming in');
+  await page.getByRole('button', { name: 'Fit' }).click();
+  await page.waitForTimeout(400);
+  const area = await page.locator('#map').boundingBox();
+  const dots = await page.locator('svg .task circle').evaluateAll(cs => cs.map(c => c.getBoundingClientRect().toJSON()));
+  for (const d of dots) assert.ok(d.x >= area.x - 1 && d.y >= area.y - 1 && d.right <= area.x + area.width + 1 && d.bottom <= area.y + area.height + 1);
+  await close();
+});
+
+test('the map can be zoomed with the wheel and moved by dragging', async () => {
+  const { page, close } = await openMap({ events: fixtureEvents() });
+  await page.locator('svg .task').first().waitFor();
+  const where = async () => { const b = await page.locator('svg .project circle').boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width }; };
+  const start = await where();
+  await page.mouse.move(300, 300);
+  await page.mouse.down();
+  await page.mouse.move(400, 350, { steps: 5 });
+  await page.mouse.up();
+  const moved = await where();
+  assert.ok(Math.abs(moved.x - start.x - 100) < 2 && Math.abs(moved.y - start.y - 50) < 2, 'dragged by 100, 50');
+  const before = (await visibleLabels(page)).length;
+  await page.mouse.move(600, 430);
+  for (let i = 0; i < 5; i++) await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(400);
+  assert.ok((await visibleLabels(page)).length > before, 'wheel zooms in');
+  await close();
+});
+
+test('on the whole 200-task map no two task dots overlap', async () => {
+  const { page, close } = await openMap({ events: fixtureEvents() });
+  await page.locator('svg .task').first().waitFor();
+  const dots = await page.locator('svg .task circle').evaluateAll(cs => cs.map(c => { const r = c.getBoundingClientRect(); return { text: '', x: r.x, y: r.y, w: r.width, h: r.height }; }));
+  assert.ok(dots.length >= 190);
+  assertNoOverlap(dots, 'dots');
+  await close();
+});
+
+test('a hidden label still shows its task in the popup on hover', async () => {
+  const { page, close } = await openMap({ events: fixtureEvents() });
+  await page.locator('svg .task').first().waitFor();
+  const hidden = page.locator('svg .task').filter({ has: page.locator('text.culled') }).first();
+  const title = await hidden.locator('text:not(.hidden-count)').textContent();
+  await hidden.locator('circle').hover();
+  assert.ok((await page.getByRole('tooltip').textContent()).includes(title));
+  await close();
+});
+
+test('a blocker arrow between two tasks on the same branch curves to one side without looping', async () => {
+  const events = [
+    ev('e1', '2026-12-11T10:00:00Z', { type: 'branch.added', branch: 'b1', name: 'Tide system' }),
+    ...[1, 2, 3, 4].map(i => ev('e1' + i, `2026-12-11T10:0${i}:00Z`, { type: 'task.added', branch: 'b1', task: 't' + i, title: 'Tide ' + i })),
+    ev('e2', '2026-12-11T10:09:00Z', { type: 'task.blocked', task: 't4', by: ['t2'] }),
+  ];
+  const { page, close } = await openMap({ events });
+  await page.locator('svg .blockers path').waitFor();
+  // Every point of the arrow lies on the same side of the branch line, and it moves steadily
+  // from the blocker toward the blocked task.
+  const ok = await page.evaluate(() => {
+    const dots = [...document.querySelectorAll('svg .task circle')].map(c => { const r = c.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const [a, b] = [dots[0], dots[dots.length - 1]];
+    const p = document.querySelector('svg .blockers path'), m = p.getScreenCTM(), len = p.getTotalLength();
+    const pts = Array.from({ length: 21 }, (_, i) => { const q = p.getPointAtLength(len * i / 20); return { x: q.x * m.a + m.e, y: q.y * m.d + m.f }; });
+    const side = q => Math.sign((b.x - a.x) * (q.y - a.y) - (b.y - a.y) * (q.x - a.x));
+    const along = q => ((q.x - a.x) * (b.x - a.x) + (q.y - a.y) * (b.y - a.y));
+    const sides = new Set(pts.slice(2, -2).map(side));
+    const steady = pts.every((q, i) => i === 0 || along(q) >= along(pts[i - 1]) - 0.5);
+    return sides.size === 1 && steady;
+  });
+  assert.ok(ok);
+  await close();
 });
