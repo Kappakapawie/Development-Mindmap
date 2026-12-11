@@ -15,4 +15,6 @@ Newest entry first.
 - Wrote the ticket 01 checklist for the user to run locally.
 - Finished ticket 02 test-first: fold, radial layout, map page with loading, empty and error states,
   live redraw, fixture project; 20 tests pass (`npm test`).
-- Next: user runs ticket 01 on their machine; tickets 04, 05 and 06 can start now.
+- Finished tickets 04 (hover popup, history card, keyboard access), 05 (blocker arrows) and 06
+  (per-viewer collapse, saved privately); 39 tests pass.
+- Next: user runs ticket 01 on their machine; then ticket 03. Ticket 07 is unblocked.
