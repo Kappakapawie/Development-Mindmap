@@ -83,6 +83,14 @@
       blockers.append(...task.blockedBy.map(id => el('li', titleOf(id))));
       card.append(el('h3', 'Blocked by'), blockers);
     }
+    const branch = currentMap.branches.find(b => b.tasks.includes(task));
+    if (branch && branch.tasks.indexOf(task) < branch.tasks.length - 1) {
+      const shut = collapsed.has('t:' + task.id);
+      const fold = el('button', shut ? "Expand what's beyond" : "Collapse what's beyond", 'collapse');
+      fold.type = 'button';
+      fold.addEventListener('click', () => toggle('t:' + task.id));
+      card.append(fold);
+    }
     card.append(el('h3', 'History'), list);
     card.hidden = false;
     card.parentElement.classList.add('card-open');
@@ -91,8 +99,45 @@
   function hideCard() { card.hidden = true; openTaskId = null; card.parentElement.classList.remove('card-open'); }
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hideCard(); });
 
+  // This viewer's collapsed nodes ('b:<branch id>' or 't:<task id>'), kept in their private area
+  // of the database when the platform lets them save; otherwise for this visit only.
+  const collapsed = new Set();
+  let prefs = null, saving = false, saveAgain = false, changedHere = false;
+
+  async function loadPrefs(db) {
+    const user = await window.claude.use('user');
+    const id = user ? await user.id() : null;
+    if (!id) return;
+    const doc = db.doc(`data/users/${id}/view`);
+    try {
+      const snap = await doc.get();
+      const saved = snap.exists ? snap.data().collapsed : null;
+      if (!changedHere && Array.isArray(saved)) saved.forEach(k => typeof k === 'string' && collapsed.add(k));
+      prefs = doc;
+    } catch { return; }
+    if (lastEvents) render(lastEvents);
+    if (changedHere) save();
+  }
+
+  async function save() {
+    if (!prefs) return;
+    if (saving) { saveAgain = true; return; }
+    saving = true;
+    try { await prefs.set({ collapsed: [...collapsed] }); }
+    catch { prefs = null; } // this viewer cannot save: keep collapsing for this visit only
+    saving = false;
+    if (saveAgain) { saveAgain = false; save(); }
+  }
+
+  function toggle(key) {
+    changedHere = true;
+    collapsed.has(key) ? collapsed.delete(key) : collapsed.add(key);
+    if (lastEvents) render(lastEvents);
+    save();
+  }
+
   function draw(map) {
-    const { nodes, links, blockers, radius } = MindmapLayout.layout(map);
+    const { nodes, links, blockers, radius } = MindmapLayout.layout(map, collapsed);
     svg.attr('viewBox', [-radius, -radius, radius * 2, radius * 2].join(' '));
     svg.selectAll('*').remove();
 
@@ -113,6 +158,14 @@
     g.filter(n => n.kind === 'branch').append('circle').attr('r', 14);
     g.filter(n => n.kind === 'task').append('circle').attr('r', 9).attr('fill', n => COLOURS[n.data.status]);
 
+    g.filter(n => n.kind === 'branch')
+      .attr('tabindex', 0)
+      .attr('role', 'button')
+      .attr('aria-label', n => n.data.name)
+      .attr('aria-expanded', n => String(!collapsed.has('b:' + n.data.id)))
+      .on('click', (event, n) => toggle('b:' + n.data.id))
+      .on('keydown', (event, n) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggle('b:' + n.data.id); } });
+
     g.filter(n => n.kind === 'task')
       .attr('tabindex', 0)
       .attr('role', 'button')
@@ -130,9 +183,15 @@
       .attr('dy', n => n.kind === 'project' ? '0.35em' : '-1.1em')
       .attr('text-anchor', 'middle')
       .text(n => n.kind === 'project' ? n.data.name : n.kind === 'branch' ? n.data.name : n.data.title);
+
+    g.filter(n => n.hidden > 0).append('text')
+      .attr('class', 'hidden-count').attr('dy', '2em').attr('text-anchor', 'middle')
+      .text(n => '+' + n.hidden);
   }
 
+  let lastEvents = null;
   function render(events) {
+    lastEvents = events;
     const map = MindmapFold.fold(events);
     currentMap = map;
     title.textContent = map.project ? map.project.name : 'Mindmap';
@@ -150,6 +209,7 @@
     if (!window.claude) return say("This map loads its data only when opened on claude.ai.");
     const db = await window.claude.use('db');
     if (!db) return say("The map's data can't be loaded in this view.");
+    loadPrefs(db);
 
     let loaded = false;
     const timer = setTimeout(() => {

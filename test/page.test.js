@@ -302,3 +302,83 @@ test('the map fits inside the window, and beside the card when one is open', asy
   assert.ok(map.x + map.width <= card.x + 1, 'map ends where the card begins');
   await close();
 });
+
+const collapsible = [
+  ev('e1', '2026-12-11T10:00:00Z', { type: 'branch.added', branch: 'b1', name: 'Orca unit' }),
+  ev('e2', '2026-12-11T10:00:00Z', { type: 'branch.added', branch: 'b2', name: 'Tide system' }),
+  ev('e3', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b1', task: 't1', title: 'Add orca', status: 'done' }),
+  ev('e4', '2026-12-11T10:02:00Z', { type: 'task.added', branch: 'b1', task: 't2', title: 'Balance orca' }),
+  ev('e5', '2026-12-11T10:03:00Z', { type: 'task.added', branch: 'b1', task: 't3', title: 'Polish orca' }),
+  ev('e6', '2026-12-11T10:04:00Z', { type: 'task.added', branch: 'b2', task: 't4', title: 'Add tides' }),
+];
+const shownTasks = async page => (await page.locator('svg .task text:not(.hidden-count)').allTextContents()).sort();
+const branchButton = (page, name) => page.getByRole('button', { name, exact: true });
+
+test('clicking a branch collapses it, shows how many tasks it hides, and clicking again expands it', async () => {
+  const { page, close } = await openMap({ events: collapsible });
+  await page.locator('svg .task').first().waitFor();
+  const orca = branchButton(page, 'Orca unit');
+  assert.equal(await orca.getAttribute('aria-expanded'), 'true');
+  await orca.click();
+  await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 1);
+  assert.deepEqual(await shownTasks(page), ['Add tides']);
+  assert.equal(await orca.getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('svg .branch .hidden-count').textContent(), '+3');
+  await orca.click();
+  await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 4);
+  assert.equal(await page.locator('svg .hidden-count').count(), 0);
+  await close();
+});
+
+test('a task can be collapsed from its card, hiding only the tasks beyond it', async () => {
+  const { page, close } = await openMap({ events: collapsible });
+  await taskNode(page, 'Add orca').click();
+  await page.getByRole('button', { name: "Collapse what's beyond" }).click();
+  await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 2);
+  assert.deepEqual(await shownTasks(page), ['Add orca', 'Add tides']);
+  assert.equal(await page.locator('svg .task .hidden-count').textContent(), '+2');
+  await page.getByRole('button', { name: "Expand what's beyond" }).click();
+  await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 4);
+  await close();
+});
+
+test('collapsed nodes are remembered after a reload', async () => {
+  const { page, close } = await openMap({ events: collapsible });
+  await page.locator('svg .task').first().waitFor();
+  await branchButton(page, 'Tide system').click();
+  await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 3);
+  await page.waitForTimeout(200); // let the save land
+  await page.reload();
+  await page.locator('svg .task').first().waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 3);
+  assert.deepEqual(await shownTasks(page), ['Add orca', 'Balance orca', 'Polish orca']);
+  await close();
+});
+
+test("one viewer's collapsed nodes do not change what another viewer sees", async () => {
+  const store = new Map();
+  const first = await openMap({ events: collapsible, store, viewer: { id: 'viewer-1', canWrite: true } });
+  await first.page.locator('svg .task').first().waitFor();
+  await branchButton(first.page, 'Orca unit').click();
+  await first.page.waitForFunction(() => document.querySelectorAll('svg .task').length === 1);
+  await first.page.waitForTimeout(200);
+  const second = await openMap({ events: collapsible, store, viewer: { id: 'viewer-2', canWrite: true } });
+  await second.page.locator('svg .task').first().waitFor();
+  await second.page.waitForTimeout(200);
+  assert.equal(await second.page.locator('svg .task').count(), 4);
+  await first.close(); await second.close();
+});
+
+test('a viewer who cannot save, or has no id, can still collapse nodes for this visit', async () => {
+  for (const viewer of [{ id: 'viewer-3', canWrite: false }, { id: null, canWrite: false }]) {
+    const { page, errors, close } = await openMap({ events: collapsible, viewer });
+    await page.locator('svg .task').first().waitFor();
+    await branchButton(page, 'Orca unit').click();
+    await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 1);
+    await branchButton(page, 'Tide system').click();
+    await page.waitForFunction(() => document.querySelectorAll('svg .task').length === 0);
+    await page.waitForTimeout(100);
+    assert.deepEqual(errors, [], JSON.stringify(viewer));
+    await close();
+  }
+});

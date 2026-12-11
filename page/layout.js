@@ -3,12 +3,21 @@
 (function (root) {
   const STEP = 90; // distance between rings, in px
 
-  function layout(map) {
-    const chain = tasks => tasks.length === 0 ? [] :
-      [{ kind: 'task', data: tasks[0], children: chain(tasks.slice(1)) }];
+  // `collapsed` holds the keys of nodes a viewer collapsed: 'b:<branch id>' or 't:<task id>'.
+  // A collapsed node keeps its place and hides everything beyond it; `hidden` counts those tasks.
+  function layout(map, collapsed = new Set()) {
+    const chain = tasks => {
+      if (tasks.length === 0) return [];
+      const [first, ...rest] = tasks;
+      const shut = collapsed.has('t:' + first.id);
+      return [{ kind: 'task', data: first, hidden: shut ? rest.length : 0, children: shut ? [] : chain(rest) }];
+    };
     const tree = {
       kind: 'project', data: map.project || { name: 'Project' },
-      children: map.branches.map(b => ({ kind: 'branch', data: b, children: chain(b.tasks) })),
+      children: map.branches.map(b => {
+        const shut = collapsed.has('b:' + b.id);
+        return { kind: 'branch', data: b, hidden: shut ? b.tasks.length : 0, children: shut ? [] : chain(b.tasks) };
+      }),
     };
 
     const rootNode = d3.hierarchy(tree);
@@ -20,7 +29,9 @@
       return { x: r * Math.cos(angle), y: r * Math.sin(angle), angle };
     };
 
-    const nodes = rootNode.descendants().map(n => ({ kind: n.data.kind, data: n.data.data, depth: n.depth, ...place(n) }));
+    const nodes = rootNode.descendants().map(n => ({
+      kind: n.data.kind, data: n.data.data, depth: n.depth, hidden: n.data.hidden || 0, ...place(n),
+    }));
     const links = rootNode.links().map(l => ({ source: place(l.source), target: place(l.target) }));
     const radius = Math.max(STEP, ...nodes.map(n => Math.hypot(n.x, n.y))) + STEP;
     return { nodes, links, blockers: blockerArrows(nodes), radius };
