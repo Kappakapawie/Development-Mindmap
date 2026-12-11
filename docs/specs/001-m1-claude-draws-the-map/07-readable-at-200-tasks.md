@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: in-progress
 Blocked by: 04, 05, 06
 
 # 07: Readable at 200 tasks
@@ -9,8 +9,8 @@ Spec: `docs/specs/001-m1-claude-draws-the-map.md`
 
 **Blocked by:** 04, 05, 06
 
-- [ ] A browser test loads the 200-task fixture and checks that no task labels overlap
-- [ ] A screenshot of the fixture map is shared with the user
+- [x] A browser test loads the 200-task fixture and checks that no task labels overlap
+- [x] A screenshot of the fixture map is shared with the user
 - [ ] The user confirms the map is readable
 
 ## Comments
@@ -20,3 +20,9 @@ Spec: `docs/specs/001-m1-claude-draws-the-map.md`
   map is scaled to fit, so at 200 tasks every label is too small to read. Likely needs zoom and pan,
   labels along the branch direction, and a minimum on-screen text size.
 - Seen in ticket 05: an arrow between two tasks on the same branch makes a small awkward loop.
+- Built: zoom and pan (wheel or pinch, drag, + / − / Fit buttons); dots and labels keep their
+  on-screen size. Labels go in the first clear spot (outward side, above, below, inward side), most
+  important first (branches, then in progress, blocked, to do, done, dropped); a label with no room
+  is hidden until zooming makes room, and its task's popup still works. When the centre is crowded a
+  branch's name moves to its outer tip. Same-branch blocker arrows bow out to one side.
+- Waiting for the user to confirm the map is readable.
