@@ -18,5 +18,5 @@ Newest entry first.
 - Finished tickets 04 (hover popup, history card, keyboard access), 05 (blocker arrows) and 06
   (per-viewer collapse, saved privately); 39 tests pass.
 - Built ticket 07 (zoom, collision-free label placement, branch names at tips); 45 tests pass.
-  Waiting for the user to confirm readability.
-- Next: user runs ticket 01 on their machine and confirms ticket 07; then ticket 03.
+  The user confirmed readability; ticket 07 closed.
+- Next: user runs ticket 01 on their machine; then ticket 03 (08-11 follow it).
