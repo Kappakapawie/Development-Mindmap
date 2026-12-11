@@ -136,27 +136,70 @@
     save();
   }
 
+  // ---- Drawing, zoom and labels ----
+  // Layout positions are in map units. The zoom maps them to the screen; dots and labels keep a
+  // fixed on-screen size, so zooming in spreads the map out and makes room for more labels.
+  const TASK_LABEL_PRIORITY = { 'in-progress': 0, blocked: 1, todo: 2, done: 3, dropped: 4 };
+  const content = svg.append('g');
+  const controls = document.getElementById('zoom');
+  let view = null, sel = null, t = d3.zoomIdentity, fitted = true, cullQueued = false;
+
+  const zoom = d3.zoom().scaleExtent([0.02, 6])
+    .filter(e => (!e.ctrlKey || e.type === 'wheel') && !e.button)
+    .on('zoom', e => {
+      t = e.transform;
+      if (e.sourceEvent) fitted = false;
+      position();
+    });
+  svg.call(zoom).on('dblclick.zoom', null);
+
+  function fitTransform() {
+    const { width, height } = svg.node().getBoundingClientRect();
+    const k = Math.max(Math.min(width, height) - 80, 80) / (2 * view.radius); // 40px margin for tip labels
+    return d3.zoomIdentity.translate(width / 2, height / 2).scale(k);
+  }
+  function fit() { if (view) { fitted = true; svg.call(zoom.transform, fitTransform()); } }
+
+  controls.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b || !view) return;
+    if (b.dataset.zoom === 'fit') return fit();
+    fitted = false;
+    zoom.scaleBy(svg, b.dataset.zoom === 'in' ? 1.6 : 1 / 1.6);
+  });
+  const resized = new ResizeObserver(() => { if (view) fitted ? fit() : position(); });
+  resized.observe(svg.node());
+
+  // Dot sizes follow the zoom a little, so the whole map never has dots on top of each other.
+  const sizes = () => {
+    const step = MindmapLayout.STEP * t.k;
+    return {
+      project: Math.max(16, Math.min(48, step * 0.9)),
+      branch: Math.max(5, Math.min(14, step * 0.4)),
+      task: Math.max(3.5, Math.min(9, step * 0.3)),
+    };
+  };
+  const towards = (p, q, d) => {
+    const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: p.x + (q.x - p.x) * d / len, y: p.y + (q.y - p.y) * d / len };
+  };
+
   function draw(map) {
-    const { nodes, links, blockers, radius } = MindmapLayout.layout(map, collapsed);
-    svg.attr('viewBox', [-radius, -radius, radius * 2, radius * 2].join(' '));
-    svg.selectAll('*').remove();
+    view = MindmapLayout.layout(map, collapsed);
+    content.selectAll('*').remove();
 
-    svg.append('g').attr('class', 'links').selectAll('line').data(links).join('line')
-      .attr('x1', l => l.source.x).attr('y1', l => l.source.y)
-      .attr('x2', l => l.target.x).attr('y2', l => l.target.y);
-
-    svg.append('defs').append('marker')
+    const defs = content.append('defs');
+    defs.append('marker')
       .attr('id', 'arrow').attr('viewBox', '0 0 10 10').attr('refX', 8).attr('refY', 5)
       .attr('markerWidth', 6).attr('markerHeight', 6).attr('orient', 'auto')
       .append('path').attr('d', 'M0,0L10,5L0,10z').attr('fill', COLOURS.blocked);
 
-    const g = svg.append('g').selectAll('g').data(nodes).join('g')
-      .attr('class', n => n.kind + (n.kind === 'task' ? ' ' + n.data.status : ''))
-      .attr('transform', n => `translate(${n.x},${n.y})`);
+    const links = content.append('g').attr('class', 'links').selectAll('line').data(view.links).join('line');
 
-    g.filter(n => n.kind === 'project').append('circle').attr('r', 48);
-    g.filter(n => n.kind === 'branch').append('circle').attr('r', 14);
-    g.filter(n => n.kind === 'task').append('circle').attr('r', 9).attr('fill', n => COLOURS[n.data.status]);
+    const g = content.append('g').selectAll('g').data(view.nodes).join('g')
+      .attr('class', n => n.kind + (n.kind === 'task' ? ' ' + n.data.status : ''));
+
+    g.append('circle').attr('fill', n => n.kind === 'task' ? COLOURS[n.data.status] : null);
 
     g.filter(n => n.kind === 'branch')
       .attr('tabindex', 0)
@@ -175,18 +218,122 @@
       .on('click', (event, n) => showCard(n.data))
       .on('keydown', (event, n) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showCard(n.data); } });
 
-    svg.append('g').attr('class', 'blockers').selectAll('path').data(blockers).join('path')
-      .attr('d', a => `M${a.start.x},${a.start.y}Q${a.control.x},${a.control.y} ${a.end.x},${a.end.y}`)
+    const blockers = content.append('g').attr('class', 'blockers').selectAll('path').data(view.blockers).join('path')
       .attr('marker-end', 'url(#arrow)');
 
-    g.append('text')
-      .attr('dy', n => n.kind === 'project' ? '0.35em' : '-1.1em')
-      .attr('text-anchor', 'middle')
+    // Labels sit beside their dot, on the side facing away from the centre.
+    const outward = n => n.kind === 'project' || Math.cos(n.angle) >= -1e-9;
+    const labels = g.append('text')
+      .attr('class', 'label')
+      .attr('dy', '0.35em')
+      .attr('text-anchor', n => n.kind === 'project' ? 'middle' : outward(n) ? 'start' : 'end')
       .text(n => n.kind === 'project' ? n.data.name : n.kind === 'branch' ? n.data.name : n.data.title);
 
-    g.filter(n => n.hidden > 0).append('text')
-      .attr('class', 'hidden-count').attr('dy', '2em').attr('text-anchor', 'middle')
+    const counts = g.filter(n => n.hidden > 0).append('text')
+      .attr('class', 'hidden-count').attr('text-anchor', 'middle')
       .text(n => '+' + n.hidden);
+
+    sel = { g, links, blockers, labels, counts, outward };
+    if (fitted) svg.call(zoom.transform, fitTransform()); else position();
+  }
+
+  function position() {
+    if (!sel) return;
+    const r = sizes();
+    const at = p => ({ x: t.applyX(p.x), y: t.applyY(p.y) });
+    const radiusOf = n => r[n.kind];
+
+    sel.g.attr('transform', n => `translate(${t.applyX(n.x)},${t.applyY(n.y)})`);
+    sel.g.select('circle').attr('r', radiusOf);
+    sel.links
+      .attr('x1', l => t.applyX(l.source.x)).attr('y1', l => t.applyY(l.source.y))
+      .attr('x2', l => t.applyX(l.target.x)).attr('y2', l => t.applyY(l.target.y));
+    sel.blockers.attr('d', a => {
+      const c = at(a.control);
+      const s = towards(at(a.start), c, r.task + 3), e = towards(at(a.end), c, r.task + 4);
+      return `M${s.x},${s.y}Q${c.x},${c.y} ${e.x},${e.y}`;
+    });
+    sel.counts.attr('y', n => radiusOf(n) + 12);
+    queueCull();
+  }
+
+  // Places each label in the first clear spot beside its dot (outward side, above, below, inward
+  // side), most important first: project, branches, then tasks in progress, blocked, to do, done,
+  // dropped, nearest the centre first. A label with no clear spot is hidden until zooming makes
+  // room; the popup always shows a task's title.
+  function queueCull() {
+    if (cullQueued) return;
+    cullQueued = true;
+    requestAnimationFrame(() => { cullQueued = false; cull(); });
+  }
+
+  const GAP = 5;
+  const SPOTS = {
+    side: (r, w, h, dir) => ({ box: { x: dir > 0 ? r + GAP : -(r + GAP + w), y: -h / 2 }, x: dir * (r + GAP), y: 0, anchor: dir > 0 ? 'start' : 'end' }),
+    above: (r, w, h) => ({ box: { x: -w / 2, y: -(r + GAP + h) }, x: 0, y: -(r + GAP + h / 2), anchor: 'middle' }),
+    below: (r, w, h) => ({ box: { x: -w / 2, y: r + GAP }, x: 0, y: r + GAP + h / 2, anchor: 'middle' }),
+  };
+
+  // A spot just beyond the tip of a branch, relative to the branch's dot: beside the tip for a
+  // mostly sideways branch, above or below it for a mostly upright one.
+  function tipSpot(branch, tip, dot, w, h) {
+    const ux = Math.cos(tip.angle), uy = Math.sin(tip.angle);
+    const tx = (tip.x - branch.x) * t.k, ty = (tip.y - branch.y) * t.k;
+    if (Math.abs(uy) < 0.8) {
+      const x = tx + Math.sign(ux) * (dot + GAP);
+      return { box: { x: ux > 0 ? x : x - w, y: ty - h / 2 }, x, y: ty, anchor: ux > 0 ? 'start' : 'end' };
+    }
+    const y = ty + Math.sign(uy) * (dot + GAP + h / 2);
+    return { box: { x: tx - w / 2, y: y - h / 2 }, x: tx, y, anchor: 'middle' };
+  }
+
+  function cull() {
+    if (!sel) return;
+    const r = sizes();
+    const hits = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const sx = n => t.applyX(n.x), sy = n => t.applyY(n.y);
+
+    const dots = sel.g.data().map(n => {
+      const d = r[n.kind];
+      return { node: n, x: sx(n) - d, y: sy(n) - d, w: 2 * d, h: 2 * d };
+    });
+    const placed = [];
+    sel.counts.each(function (n) {
+      const b = this.getBBox();
+      placed.push({ x: sx(n) + b.x, y: sy(n) + b.y, w: b.width, h: b.height });
+    });
+
+    const order = sel.labels.nodes().map(el => ({ el, n: d3.select(el).datum() })).sort((a, b) => {
+      const rank = x => x.n.kind === 'project' ? -2 : x.n.kind === 'branch' ? -1 : TASK_LABEL_PRIORITY[x.n.data.status];
+      return rank(a) - rank(b) || a.n.depth - b.n.depth;
+    });
+
+    // The outermost shown dot of each branch, where a branch name goes when the centre is crowded.
+    const tips = new Map();
+    for (const n of sel.g.data()) if (n.kind !== 'project' && !(tips.get(n.branch) && tips.get(n.branch).depth > n.depth)) tips.set(n.branch, n);
+
+    for (const { el, n } of order) {
+      if (!el.__size) { const b = el.getBBox(); el.__size = { w: b.width, h: b.height }; }
+      const { w, h } = el.__size, d = r[n.kind], dir = sel.outward(n) ? 1 : -1;
+      if (n.kind === 'project') { // inside its circle, or not at all: the header names the project too
+        el.classList.toggle('culled', w > 2 * d - 8);
+        el.setAttribute('x', 0); el.setAttribute('y', 0);
+        continue;
+      }
+      const spots = [SPOTS.side(d, w, h, dir), SPOTS.above(d, w, h), SPOTS.below(d, w, h), SPOTS.side(d, w, h, -dir)];
+      const tip = n.kind === 'branch' && tips.get(n.branch);
+      if (tip && tip !== n) spots.push(tipSpot(n, tip, r.task, w, h));
+      const spot = spots.find(sp => {
+        const box = { x: sx(n) + sp.box.x, y: sy(n) + sp.box.y, w, h };
+        return !placed.some(p => hits(p, box)) && !dots.some(dt => dt.node !== n && hits(dt, box)) && placed.push(box);
+      });
+      el.classList.toggle('culled', !spot);
+      if (spot) {
+        el.setAttribute('x', spot.x);
+        el.setAttribute('y', spot.y);
+        el.setAttribute('text-anchor', spot.anchor);
+      }
+    }
   }
 
   let lastEvents = null;
