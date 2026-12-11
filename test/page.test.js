@@ -136,3 +136,92 @@ test('the same events are always laid out the same way', async () => {
   assert.ok(first.length >= 190);
   assert.deepEqual(await positions(), first);
 });
+
+const detailed = [
+  ev('e1', '2026-12-11T10:00:00Z', { type: 'project.setup', name: 'Whale' }),
+  ev('e2', '2026-12-11T10:01:00Z', { type: 'branch.added', branch: 'b1', name: 'Orca unit' }),
+  ev('e3', '2026-12-11T10:02:00Z', { type: 'task.added', branch: 'b1', task: 't1', title: 'Add orca unit',
+    summary: 'A new enemy that rams towers.', phase: 'M1' }),
+  ev('e4', '2026-12-11T10:03:00Z', { type: 'task.status', task: 't1', status: 'in-progress' }),
+  ev('e5', '2026-12-11T10:04:00Z', { type: 'task.note', task: 't1', text: 'Sprite and movement done.', links: [
+    { label: 'Commit 1a2b3c', url: 'https://github.com/example/whale/commit/1a2b3c' },
+    { label: 'Sneaky', url: 'javascript:alert(1)' },
+    { label: 'Plain http', url: 'http://example.com/spec' },
+  ] }),
+  ev('e6', '2026-12-11T10:05:00Z', { type: 'task.status', task: 't1', status: 'done', note: 'Shipped in build 12.' }),
+];
+const taskNode = (page, title) => page.locator(`svg .task:has(text:text-is("${title}")) circle`);
+
+test('hovering a task shows a popup with its title, status, summary and phase', async () => {
+  const { page, close } = await openMap({ events: detailed });
+  await taskNode(page, 'Add orca unit').hover();
+  const popup = page.getByRole('tooltip');
+  await popup.waitFor();
+  const text = await popup.textContent();
+  for (const part of ['Add orca unit', 'Done', 'A new enemy that rams towers.', 'M1']) assert.ok(text.includes(part), part);
+  await page.mouse.move(5, 5);
+  await popup.waitFor({ state: 'hidden' });
+  await close();
+});
+
+test('clicking a task opens a card with its history in order, and it can be closed', async () => {
+  const { page, close } = await openMap({ events: detailed });
+  await taskNode(page, 'Add orca unit').click();
+  const card = page.getByRole('dialog', { name: 'Add orca unit' });
+  await card.waitFor();
+  const items = await card.locator('li').allTextContents();
+  assert.equal(items.length, 4);
+  assert.match(items[0], /Added/);
+  assert.match(items[1], /In progress/);
+  assert.match(items[2], /Sprite and movement done\./);
+  assert.match(items[3], /Done/);
+  assert.match(items[3], /Shipped in build 12\./);
+  await card.getByRole('button', { name: 'Close' }).click();
+  await card.waitFor({ state: 'hidden' });
+  await taskNode(page, 'Add orca unit').click();
+  await card.waitFor();
+  await page.keyboard.press('Escape');
+  await card.waitFor({ state: 'hidden' });
+  await close();
+});
+
+test('only https links in a history are clickable; others are shown as text', async () => {
+  const { page, close } = await openMap({ events: detailed });
+  await taskNode(page, 'Add orca unit').click();
+  const card = page.getByRole('dialog', { name: 'Add orca unit' });
+  await card.waitFor();
+  const links = card.getByRole('link');
+  assert.equal(await links.count(), 1);
+  assert.equal(await links.first().textContent(), 'Commit 1a2b3c');
+  assert.equal(await links.first().getAttribute('href'), 'https://github.com/example/whale/commit/1a2b3c');
+  const text = await card.textContent();
+  assert.ok(text.includes('Sneaky') && text.includes('Plain http'));
+  await close();
+});
+
+test('markup in a task note or summary is shown as text in the popup and the card', async () => {
+  const events = [
+    ev('e1', '2026-12-11T10:00:00Z', { type: 'branch.added', branch: 'b1', name: 'Orca' }),
+    ev('e2', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b1', task: 't1', title: 'T', summary: '<b>bold</b>' }),
+    ev('e3', '2026-12-11T10:02:00Z', { type: 'task.note', task: 't1', text: '<img src=x onerror="window.pwned=1">',
+      links: [{ label: '<i>x</i>', url: 'https://example.com' }] }),
+  ];
+  const { page, close } = await openMap({ events });
+  await taskNode(page, 'T').hover();
+  await page.getByRole('tooltip').waitFor();
+  await taskNode(page, 'T').click();
+  await page.getByRole('dialog').waitFor();
+  assert.equal(await page.locator('#popup b, #card img, #card i, #card b').count(), 0);
+  assert.ok((await page.getByRole('dialog').textContent()).includes('<img src=x onerror="window.pwned=1">'));
+  assert.equal(await page.evaluate(() => window.pwned), undefined);
+  await close();
+});
+
+test('a keyboard user can focus a task to see its popup and press Enter to open its card', async () => {
+  const { page, close } = await openMap({ events: detailed });
+  await page.getByRole('button', { name: 'Add orca unit, Done' }).focus();
+  await page.getByRole('tooltip').waitFor();
+  await page.keyboard.press('Enter');
+  await page.getByRole('dialog', { name: 'Add orca unit' }).waitFor();
+  await close();
+});

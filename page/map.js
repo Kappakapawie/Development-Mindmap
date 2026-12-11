@@ -8,7 +8,76 @@
   const notice = document.getElementById('notice');
   const title = document.getElementById('title');
 
+  const popup = document.getElementById('popup');
+  const card = document.getElementById('card');
+  const STATUS_LABELS = { todo: 'To do', 'in-progress': 'In progress', done: 'Done', blocked: 'Blocked', dropped: 'Dropped' };
+
   const say = text => { notice.textContent = text; notice.hidden = !text; };
+
+  // Builds an element whose text comes only from textContent: event data is never markup.
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text !== undefined && text !== null) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  const when = at => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+  function showPopup(task, target) {
+    popup.replaceChildren(el('strong', task.title), el('span', STATUS_LABELS[task.status], 'status ' + task.status));
+    if (task.summary) popup.append(el('p', task.summary));
+    if (task.phase) popup.append(el('p', 'Phase ' + task.phase, 'phase'));
+    // Stay inside the map's own area, left of the card when it is open.
+    const box = target.getBoundingClientRect(), area = svg.node().getBoundingClientRect();
+    const right = box.right - area.left + 8;
+    popup.style.left = (right + 268 <= area.width ? right : Math.max(box.left - area.left - 268, 8)) + 'px';
+    popup.style.top = Math.max(box.top - area.top - 8, 8) + 'px';
+    popup.hidden = false;
+  }
+
+  function historyItem(e) {
+    const li = el('li');
+    li.append(el('time', when(e.at)));
+    const what = e.type === 'task.added' ? 'Added' :
+      e.type === 'task.status' ? STATUS_LABELS[e.status] :
+      e.type === 'task.phase' ? 'Phase ' + e.phase : 'Note';
+    li.append(el('strong', what));
+    const text = e.type === 'task.note' ? e.text : e.note;
+    if (text) li.append(el('p', text));
+    for (const link of e.links || []) {
+      const label = link.label || link.url;
+      if (link.url.startsWith('https://')) {
+        const a = el('a', label);
+        a.href = link.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        li.append(a);
+      } else {
+        li.append(el('span', label, 'link-text'));
+      }
+    }
+    return li;
+  }
+
+  let openTaskId = null;
+  function showCard(task) {
+    openTaskId = task.id;
+    const close = el('button', 'Close', 'close');
+    close.type = 'button';
+    close.addEventListener('click', hideCard);
+    const facts = el('p', STATUS_LABELS[task.status], 'status ' + task.status);
+    if (task.phase) facts.append(el('span', ' · Phase ' + task.phase));
+    const list = el('ol');
+    list.append(...task.history.map(historyItem));
+    card.replaceChildren(close, el('h2', task.title), facts);
+    card.querySelector('h2').id = 'card-title';
+    if (task.summary) card.append(el('p', task.summary, 'summary'));
+    card.append(el('h3', 'History'), list);
+    card.hidden = false;
+    card.parentElement.classList.add('card-open');
+  }
+
+  function hideCard() { card.hidden = true; openTaskId = null; card.parentElement.classList.remove('card-open'); }
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') hideCard(); });
 
   function draw(map) {
     const { nodes, links, radius } = MindmapLayout.layout(map);
@@ -27,6 +96,15 @@
     g.filter(n => n.kind === 'branch').append('circle').attr('r', 14);
     g.filter(n => n.kind === 'task').append('circle').attr('r', 9).attr('fill', n => COLOURS[n.data.status]);
 
+    g.filter(n => n.kind === 'task')
+      .attr('tabindex', 0)
+      .attr('role', 'button')
+      .attr('aria-label', n => `${n.data.title}, ${STATUS_LABELS[n.data.status]}`)
+      .on('mouseenter focus', (event, n) => showPopup(n.data, event.currentTarget))
+      .on('mouseleave blur', () => { popup.hidden = true; })
+      .on('click', (event, n) => showCard(n.data))
+      .on('keydown', (event, n) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showCard(n.data); } });
+
     g.append('text')
       .attr('dy', n => n.kind === 'project' ? '0.35em' : '-1.1em')
       .attr('text-anchor', 'middle')
@@ -39,6 +117,10 @@
     const taskCount = map.branches.reduce((n, b) => n + b.tasks.length, 0);
     say(taskCount === 0 ? 'No tasks yet. Claude adds them here as it works on the project.' : '');
     draw(map);
+    if (openTaskId) {
+      const task = map.branches.flatMap(b => b.tasks).find(t => t.id === openTaskId);
+      task ? showCard(task) : hideCard();
+    }
   }
 
   async function start() {
