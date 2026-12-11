@@ -13,7 +13,9 @@ let browser;
 async function launch() { browser = browser || await chromium.launch(); return browser; }
 async function closeBrowser() { if (browser) await browser.close(); browser = null; }
 
-async function openMap({ events = [], mode = 'ok', clock = false } = {}) {
+// `viewer` is who is looking ({ id, canWrite }); `store` is a Map of their private documents,
+// shared between pages that are given the same Map.
+async function openMap({ events = [], mode = 'ok', clock = false, viewer, store = new Map() } = {}) {
   const b = await launch();
   const context = await b.newContext({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
@@ -30,9 +32,11 @@ async function openMap({ events = [], mode = 'ok', clock = false } = {}) {
     return route.abort();
   });
   if (clock) await page.clock.install();
-  await page.addInitScript(standIn, { events, mode });
+  await page.exposeFunction('__standInLoad', path => store.has(path) ? store.get(path) : null);
+  await page.exposeFunction('__standInSave', (path, body) => { store.set(path, body); });
+  await page.addInitScript(standIn, { events, mode, ...(viewer ? { viewer } : {}) });
   await page.goto(ORIGIN + 'index.html');
-  return { page, errors, close: () => context.close() };
+  return { page, errors, store, close: () => context.close() };
 }
 
 module.exports = { openMap, closeBrowser };
