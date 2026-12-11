@@ -225,3 +225,80 @@ test('a keyboard user can focus a task to see its popup and press Enter to open 
   await page.getByRole('dialog', { name: 'Add orca unit' }).waitFor();
   await close();
 });
+
+const blocking = [
+  ev('e1', '2026-12-11T10:00:00Z', { type: 'branch.added', branch: 'b1', name: 'Orca unit' }),
+  ev('e2', '2026-12-11T10:00:00Z', { type: 'branch.added', branch: 'b2', name: 'Tide system' }),
+  ev('e3', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b1', task: 't1', title: 'Add orca', status: 'blocked' }),
+  ev('e4', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b2', task: 't2', title: 'Add tides' }),
+  ev('e5', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b2', task: 't3', title: 'Add currents' }),
+  ev('e6', '2026-12-11T10:02:00Z', { type: 'task.blocked', task: 't1', by: ['t2', 't3'] }),
+];
+
+// Where an arrow starts and ends, and where the dots of two tasks are, in page coordinates.
+async function arrowEnds(page) {
+  return page.locator('svg .blockers path').evaluateAll(paths => paths.map(p => {
+    const m = p.getScreenCTM(), len = p.getTotalLength();
+    const at = d => { const q = p.getPointAtLength(d); return { x: q.x * m.a + m.e, y: q.y * m.d + m.f }; };
+    return { start: at(0), end: at(len), colour: getComputedStyle(p).stroke };
+  }));
+}
+async function dotAt(page, title) {
+  const b = await page.locator(`svg .task:has(text:text-is("${title}")) circle`).boundingBox();
+  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+}
+const near = (a, b, px) => Math.hypot(a.x - b.x, a.y - b.y) <= px;
+
+test('each blocker is a red arrow from the blocking task to the blocked one, also across branches', async () => {
+  const { page, close } = await openMap({ events: blocking });
+  await page.locator('svg .blockers path').first().waitFor();
+  const arrows = await arrowEnds(page);
+  assert.equal(arrows.length, 2);
+  const orca = await dotAt(page, 'Add orca');
+  for (const blocker of ['Add tides', 'Add currents']) {
+    const from = await dotAt(page, blocker);
+    const arrow = arrows.find(a => near(a.start, from, 20));
+    assert.ok(arrow, `an arrow starts at ${blocker}`);
+    assert.ok(near(arrow.end, orca, 20), `the arrow from ${blocker} ends at Add orca`);
+    assert.equal(arrow.colour, 'rgb(214, 69, 69)');
+  }
+  await close();
+});
+
+test('an arrow disappears when its task is unblocked', async () => {
+  const { page, close } = await openMap({ events: blocking });
+  await page.locator('svg .blockers path').first().waitFor();
+  await page.evaluate(() => window.__standIn.add({ id: 'e7', at: '2026-12-11T10:03:00Z',
+    type: 'task.unblocked', task: 't1', by: ['t2'] }));
+  await page.waitForFunction(() => document.querySelectorAll('svg .blockers path').length === 1);
+  await close();
+});
+
+test('the card lists what blocks a task, and its history names blocking and unblocking', async () => {
+  const events = [...blocking, ev('e7', '2026-12-11T10:03:00Z', { type: 'task.unblocked', task: 't1', by: ['t2'] })];
+  const { page, close } = await openMap({ events });
+  await taskNode(page, 'Add orca').click();
+  const card = page.getByRole('dialog', { name: 'Add orca' });
+  await card.waitFor();
+  assert.deepEqual(await card.getByRole('list', { name: 'Blocked by' }).getByRole('listitem').allTextContents(), ['Add currents']);
+  const history = await card.getByRole('list', { name: 'History' }).getByRole('listitem').allTextContents();
+  assert.match(history[1], /Blocked by Add tides, Add currents/);
+  assert.match(history[2], /Unblocked from Add tides/);
+  await close();
+});
+
+test('the map fits inside the window, and beside the card when one is open', async () => {
+  const { page, close } = await openMap({ events: detailed });
+  await page.locator('svg .task').first().waitFor();
+  const inside = async () => {
+    const box = await page.locator('#map').boundingBox();
+    return box.y + box.height <= 800 + 1 && box.x + box.width <= 1200 + 1;
+  };
+  assert.ok(await inside(), 'map inside the window');
+  await taskNode(page, 'Add orca unit').click();
+  await page.getByRole('dialog').waitFor();
+  assert.ok(await inside(), 'map inside the window with the card open');
+  const map = await page.locator('#map').boundingBox(), card = await page.getByRole('dialog').boundingBox();
+  assert.ok(map.x + map.width <= card.x + 1, 'map ends where the card begins');
+  await close();
+});

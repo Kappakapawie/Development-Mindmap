@@ -19,9 +19,10 @@ ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;f
 li::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--c)}
 li.dropped{text-decoration:line-through}
 main{flex:1;position:relative;min-height:0}
-#map{position:absolute;inset:0;display:block}
+#map{position:absolute;top:0;left:0;width:100%;height:100%;display:block}
 #notice{position:absolute;inset:auto 0 24px;margin:auto;width:max-content;max-width:calc(100% - 32px);background:var(--band);color:#fff;padding:10px 16px;border-radius:8px}
-.links{pointer-events:none}
+.links,.blockers{pointer-events:none}
+.blockers path{fill:none;stroke:#d64545;stroke-width:2.5}
 .links line{stroke:var(--line);stroke-width:2}
 .project circle{fill:var(--accent)}
 .project text{fill:#fff;stroke:none;font:700 14px 'Red Hat Display',system-ui,sans-serif}
@@ -37,10 +38,11 @@ main{flex:1;position:relative;min-height:0}
 #popup p{margin:6px 0 0}
 .status{font-weight:500}
 .status.todo{color:#6b7079}.status.in-progress{color:#2f6fde}.status.done{color:#22844b}.status.blocked{color:#c43c3c}.status.dropped{color:#8a8f98;text-decoration:line-through}
-@media(min-width:760px){main.card-open #map{right:380px}}
+@media(min-width:760px){main.card-open #map{width:calc(100% - 380px)}}
 #card{position:absolute;top:0;right:0;bottom:0;width:min(380px,100%);overflow-y:auto;background:var(--bg);border-left:1px solid var(--line);padding:20px;box-shadow:-8px 0 24px rgb(0 0 0/.12)}
 #card h2{font:700 24px/1.15 'Red Hat Display',system-ui,sans-serif;margin:0 48px 8px 0}
 #card h3{font:700 16px 'Red Hat Display',system-ui,sans-serif;margin:20px 0 8px}
+#card .blocked-by{margin:0;padding-left:20px;color:#c43c3c}
 #card ol{list-style:none;margin:0;padding:0;border-left:2px solid var(--line)}
 #card li{padding:0 0 14px 14px}
 #card time{display:block;font-size:13px;opacity:.75}

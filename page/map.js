@@ -36,12 +36,17 @@
     popup.hidden = false;
   }
 
+  let currentMap = { branches: [] };
+  const titleOf = id => (currentMap.branches.flatMap(b => b.tasks).find(t => t.id === id) || { title: id }).title;
+
   function historyItem(e) {
     const li = el('li');
     li.append(el('time', when(e.at)));
     const what = e.type === 'task.added' ? 'Added' :
       e.type === 'task.status' ? STATUS_LABELS[e.status] :
-      e.type === 'task.phase' ? 'Phase ' + e.phase : 'Note';
+      e.type === 'task.phase' ? 'Phase ' + e.phase :
+      e.type === 'task.blocked' ? 'Blocked by ' + e.by.map(titleOf).join(', ') :
+      e.type === 'task.unblocked' ? 'Unblocked from ' + e.by.map(titleOf).join(', ') : 'Note';
     li.append(el('strong', what));
     const text = e.type === 'task.note' ? e.text : e.note;
     if (text) li.append(el('p', text));
@@ -67,10 +72,17 @@
     const facts = el('p', STATUS_LABELS[task.status], 'status ' + task.status);
     if (task.phase) facts.append(el('span', ' · Phase ' + task.phase));
     const list = el('ol');
+    list.setAttribute('aria-label', 'History');
     list.append(...task.history.map(historyItem));
     card.replaceChildren(close, el('h2', task.title), facts);
     card.querySelector('h2').id = 'card-title';
     if (task.summary) card.append(el('p', task.summary, 'summary'));
+    if (task.blockedBy.length) {
+      const blockers = el('ul', null, 'blocked-by');
+      blockers.setAttribute('aria-label', 'Blocked by');
+      blockers.append(...task.blockedBy.map(id => el('li', titleOf(id))));
+      card.append(el('h3', 'Blocked by'), blockers);
+    }
     card.append(el('h3', 'History'), list);
     card.hidden = false;
     card.parentElement.classList.add('card-open');
@@ -80,13 +92,18 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape') hideCard(); });
 
   function draw(map) {
-    const { nodes, links, radius } = MindmapLayout.layout(map);
+    const { nodes, links, blockers, radius } = MindmapLayout.layout(map);
     svg.attr('viewBox', [-radius, -radius, radius * 2, radius * 2].join(' '));
     svg.selectAll('*').remove();
 
     svg.append('g').attr('class', 'links').selectAll('line').data(links).join('line')
       .attr('x1', l => l.source.x).attr('y1', l => l.source.y)
       .attr('x2', l => l.target.x).attr('y2', l => l.target.y);
+
+    svg.append('defs').append('marker')
+      .attr('id', 'arrow').attr('viewBox', '0 0 10 10').attr('refX', 8).attr('refY', 5)
+      .attr('markerWidth', 6).attr('markerHeight', 6).attr('orient', 'auto')
+      .append('path').attr('d', 'M0,0L10,5L0,10z').attr('fill', COLOURS.blocked);
 
     const g = svg.append('g').selectAll('g').data(nodes).join('g')
       .attr('class', n => n.kind + (n.kind === 'task' ? ' ' + n.data.status : ''))
@@ -105,6 +122,10 @@
       .on('click', (event, n) => showCard(n.data))
       .on('keydown', (event, n) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showCard(n.data); } });
 
+    svg.append('g').attr('class', 'blockers').selectAll('path').data(blockers).join('path')
+      .attr('d', a => `M${a.start.x},${a.start.y}Q${a.control.x},${a.control.y} ${a.end.x},${a.end.y}`)
+      .attr('marker-end', 'url(#arrow)');
+
     g.append('text')
       .attr('dy', n => n.kind === 'project' ? '0.35em' : '-1.1em')
       .attr('text-anchor', 'middle')
@@ -113,6 +134,7 @@
 
   function render(events) {
     const map = MindmapFold.fold(events);
+    currentMap = map;
     title.textContent = map.project ? map.project.name : 'Mindmap';
     const taskCount = map.branches.reduce((n, b) => n + b.tasks.length, 0);
     say(taskCount === 0 ? 'No tasks yet. Claude adds them here as it works on the project.' : '');

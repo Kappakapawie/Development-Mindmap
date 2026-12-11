@@ -23,8 +23,33 @@
     const nodes = rootNode.descendants().map(n => ({ kind: n.data.kind, data: n.data.data, depth: n.depth, ...place(n) }));
     const links = rootNode.links().map(l => ({ source: place(l.source), target: place(l.target) }));
     const radius = Math.max(STEP, ...nodes.map(n => Math.hypot(n.x, n.y))) + STEP;
-    return { nodes, links, radius };
+    return { nodes, links, blockers: blockerArrows(nodes), radius };
   }
+
+  const DOT = 13; // arrows stop this far from a task's centre, outside its dot
+
+  // One curved arrow per active blocker, from the blocking task to the blocked one. The curve is
+  // pulled toward the centre and bent sideways, so it never runs along a branch line or straight
+  // through the project.
+  function blockerArrows(nodes) {
+    const at = new Map(nodes.filter(n => n.kind === 'task').map(n => [n.data.id, n]));
+    const arrows = [];
+    for (const to of at.values()) {
+      for (const id of to.data.blockedBy || []) {
+        const from = at.get(id);
+        if (!from) continue;
+        const dx = to.x - from.x, dy = to.y - from.y;
+        const c = { x: (from.x + to.x) * 0.25 - dy * 0.25, y: (from.y + to.y) * 0.25 + dx * 0.25 };
+        arrows.push({ from: id, to: to.data.id, start: towards(from, c, DOT), control: c, end: towards(to, c, DOT) });
+      }
+    }
+    return arrows;
+  }
+
+  const towards = (p, q, d) => {
+    const len = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+    return { x: p.x + (q.x - p.x) * d / len, y: p.y + (q.y - p.y) * d / len };
+  };
 
   root.MindmapLayout = { layout };
 })(typeof self !== 'undefined' ? self : this);
