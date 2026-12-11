@@ -1,4 +1,4 @@
-Status: in-progress
+Status: done
 Blocked by: 04, 05, 06
 
 # 07: Readable at 200 tasks
@@ -11,7 +11,7 @@ Spec: `docs/specs/001-m1-claude-draws-the-map.md`
 
 - [x] A browser test loads the 200-task fixture and checks that no task labels overlap
 - [x] A screenshot of the fixture map is shared with the user
-- [ ] The user confirms the map is readable
+- [x] The user confirms the map is readable
 
 ## Comments
 
@@ -25,4 +25,4 @@ Spec: `docs/specs/001-m1-claude-draws-the-map.md`
   important first (branches, then in progress, blocked, to do, done, dropped); a label with no room
   is hidden until zooming makes room, and its task's popup still works. When the centre is crowded a
   branch's name moves to its outer tip. Same-branch blocker arrows bow out to one side.
-- Waiting for the user to confirm the map is readable.
+- The user confirmed the map is readable (2026-12-11).
