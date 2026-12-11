@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mindmap</title>
+<meta name="claude:search" content="A radial mind map of a software project's work. The project sits in the centre, each subject is a branch, and tasks run outward along it, coloured by status: to do, in progress, done, blocked or dropped. A project tracker shaped like a mind map, kept up to date by Claude as it develops the project.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#0b1f4b,#e8ecf7);--band:#0b1f4b;--accent:#e0115f;--line:light-dark(#c9d0e0,#2a3a66)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'Red Hat Text',system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column}
+header{background:var(--band);color:#fff;padding:14px 20px;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px 24px}
+h1{font:700 clamp(24px,4vw,36px)/1.05 'Red Hat Display',system-ui,sans-serif;margin:0}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px}
+li::before{content:'';display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--c)}
+li.dropped{text-decoration:line-through}
+main{flex:1;position:relative;min-height:0}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block}
+#notice{position:absolute;inset:auto 0 24px;margin:auto;width:max-content;max-width:calc(100% - 32px);background:var(--band);color:#fff;padding:10px 16px;border-radius:8px}
+.links line{stroke:var(--line);stroke-width:2}
+.project circle{fill:var(--accent)}
+.project text{fill:#fff;stroke:none;font:700 14px 'Red Hat Display',system-ui,sans-serif}
+.branch circle{fill:var(--band);stroke:var(--bg);stroke-width:3}
+.branch text{fill:var(--ink);font:700 15px 'Red Hat Display',system-ui,sans-serif}
+.task text{fill:var(--ink);font-size:13px}
+.task.dropped text{text-decoration:line-through;opacity:.6}
+.task.dropped circle{opacity:.6}
+text{paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Mindmap</h1>
+  <ul aria-label="Status colours">
+    <li style="--c:#8a8f98">To do</li>
+    <li style="--c:#2f6fde">In progress</li>
+    <li style="--c:#2e9e5b">Done</li>
+    <li style="--c:#d64545">Blocked</li>
+    <li class="dropped" style="--c:#b9bcc2">Dropped</li>
+  </ul>
+</header>
+<main>
+  <svg id="map" role="img" aria-label="Project map"></svg>
+  <p id="notice" role="status" hidden></p>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+<script src="fold.js"></script>
+<script src="layout.js"></script>
+<script src="map.js"></script>
+</body>
+</html>
