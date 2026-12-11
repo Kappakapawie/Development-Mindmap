@@ -11,11 +11,9 @@ test('a project with one branch and one task folds into a map', () => {
     ev('e3', '2026-12-11T10:02:00Z', { type: 'task.added', branch: 'b-orca', task: 't1', title: 'Add orca unit', summary: 'New enemy', status: 'todo' }),
   ]);
   assert.deepEqual(map.project, { name: 'Whale', description: 'A game' });
-  assert.deepEqual(map.branches, [
-    { id: 'b-orca', name: 'Orca unit', tasks: [
-      { id: 't1', title: 'Add orca unit', summary: 'New enemy', status: 'todo' },
-    ] },
-  ]);
+  assert.deepEqual(map.branches.map(b => [b.id, b.name]), [['b-orca', 'Orca unit']]);
+  const [task] = map.branches[0].tasks;
+  assert.deepEqual([task.id, task.title, task.summary, task.status], ['t1', 'Add orca unit', 'New enemy', 'todo']);
   assert.equal(map.skipped, 0);
 });
 
@@ -92,4 +90,46 @@ test('events that are not objects or have no time are skipped and counted', () =
 test('a task added without a status starts as to do', () => {
   const map = fold([base[0], ev('e2', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b1', task: 't1', title: 'Add orca' })]);
   assert.equal(map.branches[0].tasks[0].status, 'todo');
+});
+
+test('a task keeps its phase, from when it was added or from a later phase change', () => {
+  const map = fold([base[0],
+    ev('e2', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b1', task: 't1', title: 'Add orca', phase: 'M1' }),
+    ev('e3', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b1', task: 't2', title: 'Balance orca' }),
+    ev('e4', '2026-12-11T10:02:00Z', { type: 'task.phase', task: 't2', phase: 'M2' }),
+  ]);
+  assert.deepEqual(map.branches[0].tasks.map(t => t.phase), ['M1', 'M2']);
+});
+
+test('a task carries its history: every event about it, in order', () => {
+  const map = fold([...base,
+    ev('e3', '2026-12-11T10:02:00Z', { type: 'task.status', task: 't1', status: 'in-progress' }),
+    ev('e4', '2026-12-11T10:03:00Z', { type: 'task.note', task: 't1', text: 'Sprite done',
+      links: [{ label: 'Commit 1a2b3c', url: 'https://github.com/x/y/commit/1a2b3c' }] }),
+    ev('e5', '2026-12-11T10:04:00Z', { type: 'task.status', task: 't1', status: 'done', note: 'Shipped' }),
+  ]);
+  const history = map.branches[0].tasks[0].history;
+  assert.deepEqual(history.map(h => [h.at, h.type]), [
+    ['2026-12-11T10:01:00Z', 'task.added'], ['2026-12-11T10:02:00Z', 'task.status'],
+    ['2026-12-11T10:03:00Z', 'task.note'], ['2026-12-11T10:04:00Z', 'task.status'],
+  ]);
+  assert.equal(history[2].text, 'Sprite done');
+  assert.deepEqual(history[2].links, [{ label: 'Commit 1a2b3c', url: 'https://github.com/x/y/commit/1a2b3c' }]);
+  assert.equal(history[3].note, 'Shipped');
+  assert.equal(history[3].status, 'done');
+});
+
+test('malformed phase and note events are skipped and counted', () => {
+  for (const body of [
+    { type: 'task.phase', task: 'nope', phase: 'M1' },
+    { type: 'task.phase', task: 't1' },
+    { type: 'task.note', task: 'nope', text: 'x' },
+    { type: 'task.note', task: 't1' },
+    { type: 'task.note', task: 't1', text: 'x', links: 'https://a.b' },
+    { type: 'task.note', task: 't1', text: 'x', links: [{ label: 'no url' }] },
+  ]) {
+    const map = fold([...base, ev('e9', '2026-12-11T10:05:00Z', body)]);
+    assert.equal(map.skipped, 1, JSON.stringify(body));
+    assert.equal(map.branches[0].tasks[0].history.length, 1, JSON.stringify(body));
+  }
 });

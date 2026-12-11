@@ -40,7 +40,8 @@
         const status = e.status === undefined ? 'todo' : e.status;
         if (!branches.has(e.branch) || !isText(e.task) || tasks.has(e.task) ||
             !isText(e.title) || !STATUSES.includes(status)) return false;
-        const task = { id: e.task, title: e.title, summary: e.summary, status };
+        if (e.phase !== undefined && !isText(e.phase)) return false;
+        const task = { id: e.task, title: e.title, summary: e.summary, status, phase: e.phase, history: [] };
         tasks.set(e.task, task);
         branches.get(e.branch).tasks.push(task);
       },
@@ -48,13 +49,22 @@
         if (!tasks.has(e.task) || !STATUSES.includes(e.status)) return false;
         tasks.get(e.task).status = e.status;
       },
+      'task.phase'(e) {
+        if (!tasks.has(e.task) || !isText(e.phase)) return false;
+        tasks.get(e.task).phase = e.phase;
+      },
+      'task.note'(e) {
+        if (!tasks.has(e.task) || !isText(e.text)) return false;
+        if (e.links !== undefined && !(Array.isArray(e.links) && e.links.every(l => l && isText(l.url)))) return false;
+      },
     };
 
     const usable = events.filter(isEvent);
     map.skipped = events.length - usable.length;
     for (const e of inOrder(usable)) {
       const handler = Object.prototype.hasOwnProperty.call(apply, e.type) && apply[e.type];
-      if (!handler || handler(e) === false) map.skipped++;
+      if (!handler || handler(e) === false) { map.skipped++; continue; }
+      if (tasks.has(e.task)) tasks.get(e.task).history.push(e);
     }
     return map;
   }
