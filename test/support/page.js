@@ -17,6 +17,7 @@ async function openMap({ events = [], mode = 'ok', clock = false } = {}) {
   const b = await launch();
   const context = await b.newContext({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
+  page.setDefaultTimeout(5_000);
   const errors = [];
   page.on('pageerror', e => errors.push(e));
   await page.route('**/*', route => {
