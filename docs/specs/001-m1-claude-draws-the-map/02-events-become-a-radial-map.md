@@ -1,4 +1,4 @@
-Status: in-progress
+Status: done
 Blocked by: None
 
 # 02: Tracer bullet: events become a radial map
@@ -9,10 +9,22 @@ Spec: `docs/specs/001-m1-claude-draws-the-map.md`
 
 **Blocked by:** None (can start immediately)
 
-- [ ] Fold tests: event lists in, map state out, for every event kind above, ordering, and malformed or unknown events skipped and counted
-- [ ] Layout is deterministic for the same input
-- [ ] Browser test with the stand-in database: centre, branches, tasks and status colours are drawn
-- [ ] A new event arriving while the page is open is drawn without a reload
-- [ ] Loading, empty ("no tasks yet") and error states are shown correctly
-- [ ] Event text containing markup is shown as text
-- [ ] The fixture generator produces a valid event list
+- [x] Fold tests: event lists in, map state out, for every event kind above, ordering, and malformed or unknown events skipped and counted
+- [x] Layout is deterministic for the same input
+- [x] Browser test with the stand-in database: centre, branches, tasks and status colours are drawn
+- [x] A new event arriving while the page is open is drawn without a reload
+- [x] Loading, empty ("no tasks yet") and error states are shown correctly
+- [x] Event text containing markup is shown as text
+- [x] The fixture generator produces a valid event list
+
+## Comments
+
+- Done. Fold, layout and page live in `page/`; tests in `test/` (`npm test`, 20 tests). The browser
+  tests use a stand-in for the page database, modelled on the capability's documented types (runtime
+  contract 0.2.110), in `test/support/stand-in-db.js`. The fixture project is `tools/fixture.js`.
+- Event shape used by the fold: each event is one database record in the `events` collection; its
+  record id is the event id, and its body has `type` and `at` (ISO 8601) plus the fields of its kind.
+  Order is `at`, then id. Kinds so far: `project.setup` (name, description), `branch.added` (branch,
+  name), `branch.renamed` (branch, name), `task.added` (branch, task, title, summary, status; status
+  defaults to `todo`), `task.status` (task, status, note). Statuses: `todo`, `in-progress`, `done`,
+  `blocked`, `dropped`.

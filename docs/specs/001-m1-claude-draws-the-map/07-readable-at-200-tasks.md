@@ -12,3 +12,10 @@ Spec: `docs/specs/001-m1-claude-draws-the-map.md`
 - [ ] A browser test loads the 200-task fixture and checks that no task labels overlap
 - [ ] A screenshot of the fixture map is shared with the user
 - [ ] The user confirms the map is readable
+
+## Comments
+
+- Seen while finishing ticket 02, with the fixture at 1200×800: labels are drawn horizontally, so on
+  branches that run near-horizontal they overlap each other; branch labels crowd the centre; the whole
+  map is scaled to fit, so at 200 tasks every label is too small to read. Likely needs zoom and pan,
+  labels along the branch direction, and a minimum on-screen text size.
