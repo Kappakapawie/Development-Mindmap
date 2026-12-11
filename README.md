@@ -13,14 +13,17 @@ The key point: **it lives inside Claude.** The tool is installed in Claude and u
 develops a project. Claude updates and maintains the map as it works, so the user can always see
 what is going on: what is done, what is in progress, what is blocked and by what.
 
-## Data sources
+## How it works
 
-Projects that follow the user's workflow already keep the raw material for the map:
+- **Claude writes the map as it works.** Each task it plans, starts, finishes or finds blocked becomes a
+  node on the map, linked to the spec, commit or decision that holds the details.
+- **It works on any project.** No doc layout is required; Claude keeps its normal workflow and the map is
+  an extra view on top of it, made for people.
+- **The map is radial.** The project sits in the centre. Branches are subjects (a feature, a unit, a
+  system), and every change to a subject extends its branch, so its whole history is in one place.
+- **The user steers.** The user sets priorities in the map and Claude picks its next work from them.
 
-- `docs/MILESTONES.md`: milestones with goals, "done when" and status
-- `docs/specs/NNN-slug.md`: specs
-- `docs/specs/NNN-slug/NN-slug.md`: tickets, with `Status:` and `Blocked by:` lines at the top
-- `docs/BACKLOG.md`, `docs/DECISIONS.md`, `docs/SESSION_LOG.md`
+![Sketch of the radial map](docs/images/sketch-01-radial-map.png)
 
 ## Status
 
