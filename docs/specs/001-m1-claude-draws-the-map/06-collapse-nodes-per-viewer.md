@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: done
 Blocked by: 02
 
 # 06: Collapse nodes per viewer
@@ -9,7 +9,17 @@ Spec: `docs/specs/001-m1-claude-draws-the-map.md`
 
 **Blocked by:** 02
 
-- [ ] Collapsing a node hides what lies beyond it and shows that it is collapsed
-- [ ] The choice survives a reload
-- [ ] Two viewers with different collapsed nodes see different maps (tested with two stand-in viewers)
-- [ ] A viewer who cannot write shared data can still collapse nodes
+- [x] Collapsing a node hides what lies beyond it and shows that it is collapsed
+- [x] The choice survives a reload
+- [x] Two viewers with different collapsed nodes see different maps (tested with two stand-in viewers)
+- [x] A viewer who cannot write shared data can still collapse nodes
+
+## Comments
+
+- Done. Click a branch to collapse or expand it; a task's card has "Collapse what's beyond" /
+  "Expand what's beyond". A collapsed node shows "+N" for the tasks it hides.
+- Saved per viewer in `data/users/<viewer id>/view` as { collapsed: ['b:<branch id>', 't:<task id>'] }.
+  Needs the page to declare `user: {}` next to `db` and the rule
+  `{ path: "data/users/{self}", write: "interact" }` (ticket 03). A viewer with no id or without write
+  access (Viewer, Commenter) can still collapse; it lasts for the visit only.
+- Arrows from or to a hidden task are not drawn.
