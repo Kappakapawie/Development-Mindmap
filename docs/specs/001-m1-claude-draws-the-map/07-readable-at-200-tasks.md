@@ -1,0 +1,14 @@
+Status: ready-for-agent
+Blocked by: 04, 05, 06
+
+# 07: Readable at 200 tasks
+
+Spec: `docs/specs/001-m1-claude-draws-the-map.md`
+
+**What to build:** With the made-up project of about 200 tasks over 10 branches, the map stays readable: spacing, label overlap, long branches and arrow clutter are tuned. Includes a browser test with the fixture and a screenshot for the user to check by eye.
+
+**Blocked by:** 04, 05, 06
+
+- [ ] A browser test loads the 200-task fixture and checks that no task labels overlap
+- [ ] A screenshot of the fixture map is shared with the user
+- [ ] The user confirms the map is readable
