@@ -19,6 +19,9 @@
     const map = { project: null, branches: [], skipped: 0 };
     const branches = new Map();
     const tasks = new Map();
+    // A non-empty list of known tasks other than the task itself.
+    const isTaskList = (ids, self) => Array.isArray(ids) && ids.length > 0 &&
+      ids.every(id => tasks.has(id) && id !== self);
 
     // Each handler applies one event kind and returns false when the event is unusable.
     const apply = {
@@ -41,13 +44,23 @@
         if (!branches.has(e.branch) || !isText(e.task) || tasks.has(e.task) ||
             !isText(e.title) || !STATUSES.includes(status)) return false;
         if (e.phase !== undefined && !isText(e.phase)) return false;
-        const task = { id: e.task, title: e.title, summary: e.summary, status, phase: e.phase, history: [] };
+        const task = { id: e.task, title: e.title, summary: e.summary, status, phase: e.phase, blockedBy: [], history: [] };
         tasks.set(e.task, task);
         branches.get(e.branch).tasks.push(task);
       },
       'task.status'(e) {
         if (!tasks.has(e.task) || !STATUSES.includes(e.status)) return false;
         tasks.get(e.task).status = e.status;
+      },
+      'task.blocked'(e) {
+        if (!tasks.has(e.task) || !isTaskList(e.by, e.task)) return false;
+        const list = tasks.get(e.task).blockedBy;
+        for (const id of e.by) if (!list.includes(id)) list.push(id);
+      },
+      'task.unblocked'(e) {
+        if (!tasks.has(e.task) || !isTaskList(e.by, e.task)) return false;
+        const task = tasks.get(e.task);
+        task.blockedBy = task.blockedBy.filter(id => !e.by.includes(id));
       },
       'task.phase'(e) {
         if (!tasks.has(e.task) || !isText(e.phase)) return false;

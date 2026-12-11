@@ -133,3 +133,45 @@ test('malformed phase and note events are skipped and counted', () => {
     assert.equal(map.branches[0].tasks[0].history.length, 1, JSON.stringify(body));
   }
 });
+
+const twoBranches = [
+  ev('e1', '2026-12-11T10:00:00Z', { type: 'branch.added', branch: 'b1', name: 'Orca unit' }),
+  ev('e2', '2026-12-11T10:00:00Z', { type: 'branch.added', branch: 'b2', name: 'Tide system' }),
+  ev('e3', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b1', task: 't1', title: 'Add orca' }),
+  ev('e4', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b2', task: 't2', title: 'Add tides' }),
+  ev('e5', '2026-12-11T10:01:00Z', { type: 'task.added', branch: 'b2', task: 't3', title: 'Add currents' }),
+];
+const blockedBy = (map, id) => map.branches.flatMap(b => b.tasks).find(t => t.id === id).blockedBy;
+
+test('a task can be blocked by tasks on other branches, and unblocked again', () => {
+  let map = fold([...twoBranches,
+    ev('e6', '2026-12-11T10:02:00Z', { type: 'task.blocked', task: 't1', by: ['t2', 't3'] }),
+  ]);
+  assert.deepEqual(blockedBy(map, 't1'), ['t2', 't3']);
+  assert.deepEqual(blockedBy(map, 't2'), []);
+
+  map = fold([...twoBranches,
+    ev('e6', '2026-12-11T10:02:00Z', { type: 'task.blocked', task: 't1', by: ['t2', 't3'] }),
+    ev('e7', '2026-12-11T10:03:00Z', { type: 'task.blocked', task: 't1', by: ['t2'] }),
+    ev('e8', '2026-12-11T10:04:00Z', { type: 'task.unblocked', task: 't1', by: ['t2'] }),
+  ]);
+  assert.deepEqual(blockedBy(map, 't1'), ['t3']);
+  assert.equal(map.skipped, 0);
+  const history = map.branches[0].tasks[0].history.map(h => h.type);
+  assert.deepEqual(history, ['task.added', 'task.blocked', 'task.blocked', 'task.unblocked']);
+});
+
+test('malformed blocker events are skipped and counted', () => {
+  for (const body of [
+    { type: 'task.blocked', task: 'nope', by: ['t2'] },
+    { type: 'task.blocked', task: 't1', by: ['nope'] },
+    { type: 'task.blocked', task: 't1', by: ['t1'] },
+    { type: 'task.blocked', task: 't1', by: [] },
+    { type: 'task.blocked', task: 't1', by: 't2' },
+    { type: 'task.unblocked', task: 't1' },
+  ]) {
+    const map = fold([...twoBranches, ev('e9', '2026-12-11T10:05:00Z', body)]);
+    assert.equal(map.skipped, 1, JSON.stringify(body));
+    assert.deepEqual(blockedBy(map, 't1'), [], JSON.stringify(body));
+  }
+});
