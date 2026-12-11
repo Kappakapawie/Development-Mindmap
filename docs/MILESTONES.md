@@ -17,7 +17,7 @@
 
 **Spec:** `docs/specs/001-m1-claude-draws-the-map.md`
 
-**Status:** spec approved, 12 tickets ready
+**Status:** in progress (1 of 12 tickets done)
 
 ## M2: The user steers it
 
