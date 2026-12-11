@@ -15,7 +15,9 @@
 - After a real development session, the map shows everything Claude did and planned.
 - Read-only.
 
-**Status:** not started
+**Spec:** `docs/specs/001-m1-claude-draws-the-map.md`
+
+**Status:** spec written, awaiting approval
 
 ## M2: The user steers it
 
