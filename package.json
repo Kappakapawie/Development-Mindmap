@@ -1,0 +1,11 @@
+{
+  "name": "development-mindmap",
+  "private": true,
+  "description": "A mind map of a project's work that Claude keeps current while it develops.",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\""
+  },
+  "devDependencies": {
+    "d3": "7.9.0"
+  }
+}
